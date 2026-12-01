@@ -54,12 +54,10 @@ import {
 	finalizeSuccess,
 } from "../research/completion.ts";
 import { createRunManifest } from "../research/manifest.ts";
-import { ResearchPolicy, type FrozenConfig } from "../research/policy.ts";
+import { ResearchPolicy } from "../research/policy.ts";
 import { evaluateCheckpoint } from "../research/checkpoint.ts";
 import { runVerification } from "../research/verification.ts";
-import { registerResearchSubagentIntegration } from "../research/subagent.ts";
 import type { ResolvedResearchConfig } from "../research/config.ts";
-import type { ProfileContribution } from "../subagent/types.ts";
 import { type LoopState, type LoopStatus, normalizeState } from "./state.ts";
 import { makeGenericPolicy } from "./completion.ts";
 import { programBlockFor, truncate } from "./program.ts";
@@ -98,87 +96,6 @@ interface ResearchConfigShape {
 			verification: string[];
 		}
 	>;
-}
-
-const researchDiscoveryRegistered = new WeakSet<object>();
-
-function freezeContribution(profile: {
-	name: string;
-	description: string;
-	model: string;
-	thinking: "minimal" | "low" | "medium" | "high";
-	tools: readonly string[];
-	access: "read" | "write";
-	timeoutSeconds: number;
-	systemPrompt: string;
-}): ProfileContribution {
-	return Object.freeze({
-		owner: "research",
-		profile: Object.freeze({
-			...profile,
-			tools: Object.freeze([...profile.tools]) as unknown as string[],
-			source: "research",
-		}),
-	});
-}
-
-function resolveResearchProfiles(
-	config: ResolvedResearchConfig,
-): readonly ProfileContribution[] {
-	return Object.freeze(
-		Object.entries(config.roles).map(([name, role]) => {
-			const systemPrompt = fs.readFileSync(role.promptPath, "utf8");
-			if (!systemPrompt.trim()) {
-				throw new Error(`Research role '${name}' has an empty prompt.`);
-			}
-			return freezeContribution({
-				name,
-				description: role.description,
-				model: config.models[role.model] ?? role.model,
-				thinking: role.thinking,
-				tools: role.tools,
-				access: role.access,
-				timeoutSeconds: role.timeoutSeconds,
-				systemPrompt,
-			});
-		}),
-	);
-}
-
-function contributionsFromContract(
-	contract: ResolvedRunContract,
-): readonly ProfileContribution[] {
-	return Object.freeze(
-		Object.values(contract.resolvedProfiles).map((profile) =>
-			freezeContribution(profile),
-		),
-	);
-}
-
-function registerResearchProfileDiscovery(
-	pi: ExtensionAPI,
-	getContributions: () => readonly ProfileContribution[],
-): void {
-	const events = (pi as ExtensionAPI & {
-		events?: { on?: (channel: string, handler: (data: unknown) => void) => void };
-	}).events;
-	if (!events?.on || researchDiscoveryRegistered.has(pi as object)) return;
-	researchDiscoveryRegistered.add(pi as object);
-	events.on("subagent:discover-profiles", (envelope: unknown) => {
-		if (!envelope || typeof envelope !== "object") return;
-		const contributions = (envelope as { contributions?: ProfileContribution[] }).contributions;
-		if (!Array.isArray(contributions)) return;
-		const existing = new Set(
-			contributions.map((entry) => `${entry.owner}\u0000${entry.profile.name}`),
-		);
-		for (const contribution of getContributions()) {
-			const key = `${contribution.owner}\u0000${contribution.profile.name}`;
-			if (!existing.has(key)) {
-				contributions.push(contribution);
-				existing.add(key);
-			}
-		}
-	});
 }
 
 // --- Reusable tool execute functions (avoids duplication in registration) --
@@ -572,15 +489,13 @@ async function persistCheckpointEvidence(
 export default function piLoop(pi: ExtensionAPI) {
 	let researchConfig: ResearchConfigShape | null = null;
 	let resolvedResearchConfig: ResolvedResearchConfig | null = null;
-	let researchProfiles: readonly ProfileContribution[] = [];
 
-	// Load research configuration and freeze pre-activation discovery snapshots
-	// once at init time. Activation/resume replaces them with the validated
-	// contract snapshots rather than re-reading mutable prompt sources.
+	// Load the packaged research configuration once at init time; the resolved
+	// snapshot is reused by activation and resume instead of re-reading the
+	// mutable source config per command.
 	try {
 		const loaded = loadPackagedConfig();
 		resolvedResearchConfig = loaded;
-		researchProfiles = resolveResearchProfiles(loaded);
 		researchConfig = {
 			defaults: {
 				maxSearchesPerAgent: loaded.defaults.maxSearches ?? 0,
@@ -593,33 +508,7 @@ export default function piLoop(pi: ExtensionAPI) {
 	} catch {
 		researchConfig = null;
 		resolvedResearchConfig = null;
-		researchProfiles = [];
 	}
-
-	// Contribute the research-owned subagent profiles exactly once, per loop
-	// instance, via the owner-neutral, load-order independent
-	// `subagent:discover-profiles` channel. Repeated piLoop invocations on the
-	// same pi instance must not register a second listener.
-	registerResearchProfileDiscovery(pi, () => researchProfiles);
-
-	// Publish the research-owned policy adapter only after activation/resume
-	// succeeds, bound to the active workspace and the same frozen policy
-	// snapshot that activation persisted. On resume the identical frozenConfig
-	// from the manifest is used (never rebuilt from the mutable source config)
-	// so activation and resume publish the same snapshot. A restored-but-paused
-	// workspace remains fail closed.
-	const publishResearchIntegration = (
-		workspace: Workspace,
-		contract: ResolvedRunContract,
-		frozenConfig: FrozenConfig,
-	) => {
-		if (!resolvedResearchConfig || !(pi as { events?: unknown }).events) return;
-		researchProfiles = contributionsFromContract(contract);
-		registerResearchSubagentIntegration(pi, {
-			workspace,
-			frozenConfig,
-		});
-	};
 
 	// --- Create the generic loop engine -----------------------------------
 	const engine = new LoopEngine({
@@ -673,10 +562,6 @@ export default function piLoop(pi: ExtensionAPI) {
 					request,
 					buildResearchDeps(ctx, resolvedResearchConfig),
 				);
-				// The run is now active: publish the research policy adapter bound
-				// to the active workspace + frozen config so the generic subagent
-				// manager can reserve research concurrency.
-				publishResearchIntegration(pointer.workspace, pointer.contract, pointer.frozenConfig);
 				return pointer;
 			},
 			onResumeDeps: (ctx) => {
@@ -685,9 +570,6 @@ export default function piLoop(pi: ExtensionAPI) {
 					config: resolvedResearchConfig,
 					getModels: () => buildModelView(ctx),
 				};
-			},
-			onResearchResumed: (result) => {
-				publishResearchIntegration(result.workspace, result.contract, result.frozenConfig);
 			},
 		},
 		engine,

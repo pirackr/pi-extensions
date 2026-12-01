@@ -102,7 +102,7 @@ import type {
 	AttemptReservation,
 	ResolvedAttempt,
 	ProviderDescriptor,
-} from "../extensions/subagent-dispatch/contract.ts";
+} from "../extensions/research/dispatch-contracts.ts";
 
 // Provider-free startup reads complete role prompts. Reuse the packaged,
 // read-only research prompts instead of creating repository test artifacts.

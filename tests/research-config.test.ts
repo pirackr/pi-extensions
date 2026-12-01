@@ -1645,16 +1645,10 @@ describe("resolveResearchConfig — validation errors", () => {
 // ---------------------------------------------------------------------------
 
 describe("resolveCapability — packaged capability resolution", () => {
-	it("returns capability with resolved paths", async () => {
-		const { resolveCapability } = await import("../extensions/research/config.ts");
+	it("ships no packaged capability (dispatch is provided externally)", async () => {
+		const { loadPackagedConfig } = await import("../extensions/research/config.ts");
 
-		const cap = resolveCapability("web-search");
-
-		expect(cap.name).toBe("web-search");
-		expect(cap.paths).toHaveLength(1);
-		expect(cap.paths[0]).toMatch(/\/extensions\/web-search\/index\.ts$/);
-		expect(cap.requiredTools).toContain("web_search");
-		expect(cap.requiredTools).toContain("fetch_web");
+		expect(Object.keys(loadPackagedConfig().capabilities)).toHaveLength(0);
 	});
 
 	it("throws for unknown capability", async () => {
@@ -3414,21 +3408,13 @@ describe("resolveResearchConfig — models alias map (Task 15)", () => {
 		expect(() => resolveResearchConfig([layer])).toThrow("Credential field");
 	});
 
-	it("ships generic subagent child runtime with simplified config", async () => {
+	it("ships no packaged child extensions (dispatch is provided externally)", async () => {
 		const { loadPackagedConfig } = await import("../extensions/research/config.ts");
 		const packaged = loadPackagedConfig();
 
-		// Config simplified: no research-owned model aliases (roles use general-purpose)
+		// No research-owned model aliases and no bundled child runtime: the
+		// subagent dispatch mechanism is supplied by an external package.
 		expect(Object.keys(packaged.models)).toHaveLength(0);
-		expect(
-			packaged.childExtensions.some((entry) =>
-				entry.endsWith("/extensions/subagent/index.ts"),
-			),
-		).toBe(true);
-		expect(
-			packaged.childExtensions.some((entry) =>
-				entry.endsWith("/extensions/tmux-subagent/index.ts"),
-			),
-		).toBe(false);
+		expect(packaged.childExtensions).toEqual([]);
 	});
 });

@@ -1,8 +1,7 @@
 # Pi Extensions
 
 A Pi package of production extensions, skills, and a planning prompt. It adds
-subagent orchestration, web research, autonomous research loops, adaptive
-compaction, completion notifications, and OpenCode Zen models.
+autonomous research loops and completion notifications.
 
 > Extensions execute with your user permissions. Review this package and only
 > install sources you trust.
@@ -18,7 +17,7 @@ cd /path/to/project
 pi install -l /absolute/path/to/pi-extensions
 
 # Try a single extension without installing the package
-pi -e /absolute/path/to/pi-extensions/extensions/web-search/index.ts
+pi -e /absolute/path/to/pi-extensions/extensions/ntfy/index.ts
 ```
 
 Pi auto-discovers `extensions/`, `skills/`, and `prompts/`. After changing a
@@ -30,86 +29,10 @@ with `npm install`.
 
 | Resource | What it provides |
 | --- | --- |
-| `extensions/subagent` | Durable, tmux-backed Pi subagents with scheduling, profiles, and a TUI status widget. |
-| `extensions/web-search` | `web_search` with enforced native-first routing, plus `fetch_web`, validation, retries, and shared client rate limits. |
 | `extensions/loop` (with research modules) | `/loop` for general autonomous programs and `/research` for retained, evidence-driven research runs. |
-| `extensions/auto-compact` | Per-model context thresholds and a `/auto-compact` status command. |
 | `extensions/ntfy` | Opt-in session completion notifications via `/ntfy`. |
-| `skills/` | `customize-pi`, `grill-me`, `handoff`, `org2pdf`, `research`, `subagent`, and `web-search`. |
+| `skills/` | `customize-pi`, `grill-me`, `handoff`, `org2pdf`, `research`. |
 | `prompts/plan.md` | The `/plan` implementation-planning prompt. |
-
-## Subagents
-
-The subagent extension registers three model-callable tools:
-
-- `Agent` — queue one independently scoped subagent. Background execution is
-  the default and returns a durable four-character receipt ID.
-- `get_subagent_result` — inspect a run or retrieve and consume its terminal
-  result; pass `wait: true` to wait for completion.
-- `stop_subagent` — cancel queued work or request cancellation of a running
-  agent.
-
-Use `/agents` to inspect and control durable agents in the TUI. Agents run in
-tmux, so `tmux` and Node.js must be on `PATH`. Subagents with shell or write
-access must use separate worktrees when they run concurrently.
-
-The bundled default profile is `general-purpose` at
-`extensions/subagent/subagents/general-purpose.md`. Configuration is layered
-from packaged defaults, user settings, and (for trusted projects) project
-settings:
-
-| Layer | Configuration | Profiles |
-| --- | --- | --- |
-| Packaged | `config/subagent.json` | `extensions/subagent/subagents/*.md` |
-| User | `$PI_AGENT_DIR/subagent/config.json` | `$PI_AGENT_DIR/subagent/agents/*.md` |
-| Trusted project | `<project>/.pi/subagent/config.json` | project-provided profile directories |
-
-`$PI_AGENT_DIR` is normally `~/.pi/agent`. The project layer has highest
-precedence; models are merged and additional `agentDirs` are combined. Run
-`/reload` after changing configuration or profiles.
-
-## Web search
-
-`web_search` enforces native-first search inside its tool handler on supported
-models at official OpenAI, ChatGPT Codex, and Anthropic endpoints. It makes one
-bounded, isolated request using Pi's existing authentication, with only the
-provider-native search tool. Failed, empty, or malformed native results fall back
-to the client engines automatically. Gateways, proxies, and unsupported
-transports use the client engines directly.
-
-Native search responses must contain explicit HTTP(S) source URLs: this Pi version
-drops structured citation annotations. Those URLs remain model-returned sources,
-not independently verified citations. No native tools are injected into unrelated
-parent requests. `fetch_web` also routes natively first: OpenAI and ChatGPT Codex
-use the hosted `web_search` tool's `open_page` action, while Anthropic uses its
-`web_fetch` server tool. Unusable native page output falls back to TinyFish and
-Readability; TinyFish-specific options bypass native routing. Native page content
-is model-mediated readable extraction, not guaranteed verbatim source. The search
-fallback chain is **TinyFish → Exa → DuckDuckGo**; the first engine that returns
-results wins. Tavily is available only when explicitly requested.
-TinyFish, Exa, and Tavily use `TINYFISH_API_KEY`, `EXA_API_KEY`, and
-`TAVILY_API_KEY`, respectively; DuckDuckGo needs no key.
-
-- `web_search({ query, limit, engine, advancedOptions })`
-- `fetch_web({ url, max_chars, advancedOptions })`
-
-API keys resolve from the environment or the repository-root `.env` file and
-are never accepted as tool inputs. Search limits and retries are coordinated
-across Pi and subagent processes in `$PI_AGENT_DIR/cache/web-search/`.
-
-Configuration is supplied by `config/web-search.json`; users can override it
-with `$PI_AGENT_DIR/web-search.json`. Provider-specific advanced options are
-strictly validated. See [docs/web-search-provider-options.md](docs/web-search-provider-options.md)
-for the complete option reference. Explicit engines and provider-specific advanced
-options use the client routing path, so native search cannot silently ignore
-provider filters. Native calls count toward the same per-process search budget;
-shared TinyFish/Exa/Tavily/DuckDuckGo rate limits apply only to client attempts.
-
-**Rename:** `web_lookup` is now `web_search`. Update tool allowlists, custom
-subagent profiles, and research configuration overrides, then run `/reload`.
-Retained research workspaces freeze their capability requirements; workspaces
-requiring the old name may need to be restarted rather than resumed. The public
-client tool and the native search definition are sent in separate requests.
 
 ## Autonomous loops and research
 
@@ -124,8 +47,9 @@ Use `/loop status`, `/loop pause`, `/loop resume`, or `/loop clear` to manage
 the active loop. `complete_loop` is available to the model only for marking a
 run complete after the program's completion condition is actually satisfied.
 
-`/research` applies the bundled research program, uses the subagent and web
-search integrations, and creates a retained workspace under the project
+`/research` applies the bundled research program, delegates every role to a
+subagent provider (supplied by an external package), and creates a retained
+workspace under the project
 root's `.research/` directory:
 
 ```text
@@ -143,21 +67,7 @@ Research never resumes automatically after a session restart. Resume it only
 with the explicit `/research resume` command. The `research_checkpoint` tool
 is exposed only during an active user-started research run.
 
-## Auto-compaction and notifications
-
-### Auto-compaction
-
-The auto-compaction extension evaluates context use after a run settles and
-applies the first matching per-model policy. Policies may use a percentage of
-the model context window or an absolute token threshold. Manual `/compact` and
-overflow recovery are never blocked.
-
-Configuration precedence is packaged `config/auto-compact.json`, then
-`$PI_AGENT_DIR/auto-compact/config.json`, then trusted-project
-`.pi/auto-compact.json`. Run `/auto-compact` to inspect the active policy,
-threshold, source layer, warnings, and controller state.
-
-### ntfy
+## Notifications
 
 The ntfy extension sends `Task finished` only after you enable it for the
 current session:
@@ -204,7 +114,7 @@ config/       Packaged defaults for extensions
 extensions/   Pi extension entry points and implementation
 skills/       Auto-discovered SKILL.md guidance
 prompts/      Auto-discovered prompt templates
-docs/         Design notes and provider-option reference
+docs/         Design notes and historical plans
 tests/        Vitest unit, integration, and smoke tests
 types/        Local TypeScript declarations
 ```

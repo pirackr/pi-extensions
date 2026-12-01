@@ -8,7 +8,7 @@
 > placeholder below.
 >
 > **Subagent-first execution:** the coordinator never does research work — no
-> direct `web_search`/`fetch_web`, no reading report corpora. All planning,
+> direct web search or page fetch, no reading report corpora. All planning,
 > search, fetch, consolidation, synthesis, and verification run in subagents.
 > The coordinator dispatches each role via one foreground `Agent()` call
 > (with `run_in_background: false`) and writes the returned `<artifact>`/
@@ -25,7 +25,7 @@
 
 The engine loads the compact resolved-run contract from the research
 configuration (`config/research.json`): the active profile's round and source
-targets, dispatch caps, verification suite, per-agent web-search and fetch
+targets, dispatch caps, verification suite, per-agent search and fetch
 limits, budgets, and timeouts. These are applied as hard constraints. This
 program is methodology, not configuration — it never embeds literal
 thresholds; the contract owns runtime parameters.
@@ -207,7 +207,7 @@ this exact sequence:
    ("Attack: <sub-questions targeted this round>") before dispatching.
 3. Dispatch a SCOUT BATCH: one Agent() call per untargeted or lowest-scoring
    sub-question (up to the resolved-run contract's dispatch cap — default 4
-   concurrent — the tmux-subagent `maxTasks` cap). Each covers exactly one
+   concurrent — the provider's own concurrency cap). Each covers exactly one
    sub-question. Never serialize scouts across separate calls when several
    sub-questions need coverage — parallelism within the batch is the default.
    ```js
@@ -320,10 +320,9 @@ files itself: echo each scout/fetcher `<artifact>` verbatim to
 to `verification/`, and so on. The coordinator copies what it receives — it
 never rewrites or editorializes.
 
-**Do not invent web-tool caps:** never add `webSearchMaxLookups`,
-`webSearchMaxFetches`, or any per-agent runtime knob (model, thinking, tools,
-access, timeout) to an `Agent()` call — those live in `config/research.json`
-profiles, not in dispatch. User-supplied CLI/config limits and limits
+**Do not invent per-agent runtime knobs:** never add a model, thinking, tools,
+access, or timeout knob to an `Agent()` call — those live in
+`config/research.json` profiles, not in dispatch. User-supplied CLI/config limits and limits
 enforced by the resolved-run contract remain authoritative.
 
 **Investigate failures before re-dispatch:** when any subagent times out,
@@ -563,7 +562,7 @@ Return a <coordinator-summary> block, then the <artifact> block.`,
 
 Judge the research report against the credibility rubric. Evaluate claim
 quality, triangulation, contradictions, and completeness. Re-verify any
-disputed claim against its cited source with web_search/fetch_web — do not
+disputed claim against its cited source with the run's web tools — do not
 accept a claim at face value because the draft states it.
 
 In the JSON artifact, set runId to the run's REAL id (read it from

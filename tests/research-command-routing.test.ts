@@ -394,26 +394,19 @@ describe("/research workspace subcommand routing", () => {
 		);
 	});
 
-	it("/research resume <slug> validates, acquires the lease, marks active, and only then activates policy", async () => {
+	it("/research resume <slug> validates, acquires the lease, and marks active", async () => {
 		const wsPath = buildRetainedWorkspace(
 			cwd,
 			"resumable-run",
 			"Resume me",
 			"paused",
 		);
-		const before = { contributions: [] as Array<{ owner: string }> };
-		mock.pi.events.emit("subagent:register-policy-adapters", before);
-		expect(before.contributions).toHaveLength(0);
-
 		const ctx = mockCtx(cwd);
 		await mock.commands.research.handler("resume resumable-run", ctx);
 		expect(lifecycleCurrent(wsPath)).toBe("active");
 		expect(
 			fs.existsSync(path.join(wsPath, ".research", "run-lease.json")),
 		).toBe(true);
-		const after = { contributions: [] as Array<{ owner: string }> };
-		mock.pi.events.emit("subagent:register-policy-adapters", after);
-		expect(after.contributions.map((entry) => entry.owner)).toContain("research");
 		expect(ctx.getNotifications()[0].message).toContain(
 			"Resumed resumable-run",
 		);

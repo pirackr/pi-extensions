@@ -13,7 +13,7 @@ A **pi package** (the `pi` coding agent from `@earendil-works/pi-coding-agent`) 
 ```bash
 pi install -l ../pi-extensions   # register in a project's .pi/settings.json
 pi install ~/Working/grinder/pi-extensions   # or globally, in ~/.pi/agent/settings.json
-pi -e ./extensions/web-search/index.ts       # load one extension for a throwaway run
+pi -e ./extensions/ntfy/index.ts             # load one extension for a throwaway run
 ```
 
 Iterate by editing a file and running `/reload` inside pi — extensions, skills, prompts and themes hot-reload with no restart. Verify a tool registered with `pi list` / `pi config`; watch the TUI for load errors. The only way to "test" a change is to exercise the tool in a pi session.
@@ -23,7 +23,7 @@ Iterate by editing a file and running `/reload` inside pi — extensions, skills
 Pi discovers resources by path, so directory shape is load-bearing:
 
 - `extensions/*.ts` or `extensions/<name>/index.ts` — an extension module. Default-exports `function (pi: ExtensionAPI)` and calls `pi.registerTool(...)` / `pi.on(...)` / `pi.registerCommand(...)`.
-- `skills/<name>/SKILL.md` — a skill. **Must** be a directory containing `SKILL.md`; a flat `skills/foo.md` is not discovered (this is why `skills/subagent-skill.md` became `skills/subagent/SKILL.md`).
+- `skills/<name>/SKILL.md` — a skill. **Must** be a directory containing `SKILL.md`; a flat `skills/foo.md` is not discovered.
 - `prompts/<name>.md` — a prompt template, invoked as `/name` (e.g. `prompts/plan.md` → `/plan`). Filename becomes the command name; `description` + optional `argument-hint` frontmatter drive autocomplete; `$@`/`${@:-default}` substitute arguments.
 
 Frontmatter drives behaviour: `name` + `description` are required, and `disable-model-invocation: true` makes a skill user-invoked only (`/handoff`, `/grill-me`) rather than something the model reaches for on its own.
@@ -32,10 +32,10 @@ Frontmatter drives behaviour: `name` + `description` are required, and `disable-
 
 The pattern here is that an extension and a skill of the same name are two halves of one feature:
 
-- `extensions/web-search/index.ts` registers `web_search` and `fetch_web`. Search routing is enforced inside `web_search`: an isolated provider-native request precedes the client fallback chain. Native definitions and the client tool are never sent together by this extension.
-- `skills/web-search/SKILL.md` carries the *judgment* — engine-selection heuristics, when to fetch vs. search, prompt-injection safety rules, error-recovery table. None of that belongs in a tool description.
+- `extensions/loop/index.ts` registers `/loop`, `/research`, and the checkpoint/completion tools.
+- `skills/research/SKILL.md` + `skills/research/program.md` carry the *judgment* — the research methodology, role contracts, and verification rubric. None of that belongs in a tool description.
 
-When adding a feature, decide which half it needs. Guidance-only additions (`customize-pi`, `subagent`, `handoff`, `grill-me`) are skills with no extension.
+When adding a feature, decide which half it needs. Guidance-only additions (`customize-pi`, `handoff`, `grill-me`) are skills with no extension.
 
 ## Research invocation guard
 
@@ -48,51 +48,6 @@ Research only ever starts or resumes on explicit user invocation — never by th
 - `routeResearchWorkspaceCommand` takes `pi` so the resume path can persist the re-activated loop state — don't drop that parameter.
 
 Invariant tests live in `tests/research-invocation-guard.test.ts` (restore → paused/no-tools/no-continuation, explicit resume → active/tools/continuation, checkpoint refuses outside a run).
-
-## web-search extension
-
-Direct API calls — no `open-websearch`, no `npx`, no daemon. Architecture:
-
-- `extensions/web-search/search.ts` — `webLookup()` walks an ordered fallback chain (`resolveChain`): the first engine that returns results wins. `chainEngines` (TinyFish default, Exa backup, DuckDuckGo last) is what `engine: "auto"` walks; the exported `searchEngines` registry adds opt-in engines (Tavily) that run only when explicitly selected. Tracks `partialFailures` for unavailable/empty/errored engines so the agent sees why a backup was used.
-- `extensions/web-search/engines/tinyfish.ts` — TinyFishEngine. Uses `@tiny-fish/sdk` (`TinyFish.search.query()`). Skipped silently when no `TINYFISH_API_KEY`.
-- `extensions/web-search/engines/exa.ts` — ExaEngine. Uses `exa-js` (`Exa.search()`). Skipped silently when no `EXA_API_KEY`.
-- `extensions/web-search/engines/duckduckgo.ts` — DuckDuckGoEngine. Scrapes `duckduckgo.com/html/` with a Firefox UA; decodes `uddg=` redirect URLs and strips the `&rut=` suffix; no API key needed.
-- `extensions/web-search/engines/tavily.ts` — TavilyEngine. Uses `@tavily/core` (`tavily.search()`). Skipped silently when no `TAVILY_API_KEY`.
-- `extensions/web-search/strategies/tinyfish.ts` — TinyFishFetchStrategy. Uses `@tiny-fish/sdk` (`TinyFish.fetch.getContents()`); requests Markdown by default.
-- `extensions/web-search/strategies/readability.ts` — ReadabilityStrategy. Native `fetch()` + `linkedom` parse + `@mozilla/readability` extraction; 30s abort timeout; returns `{url, title, content, error}`.
-- `extensions/web-search/options/{tinyfish,exa,tavily}.ts` — strict TypeBox schemas (`TinyFishSearchOptionsSchema`, `TinyFishFetchOptionsSchema`, `ExaSearchOptionsSchema`, `TavilySearchOptionsSchema`) with `additionalProperties: false`. Cross-field validation in `options/validate.ts`.
-- `extensions/web-search/index.ts` — registers `web_search` (search) and `fetch_web` (fetch + extract) tools with typebox params. Tool schemas use the strict provider-keyed schemas so unknown fields are rejected at the tool boundary.
-
-### SDK Ownership
-
-| Provider | SDK | Operation |
-| --- | --- | --- |
-| TinyFish | `@tiny-fish/sdk` | Search, Fetch |
-| Exa | `exa-js` | Search |
-| Tavily | `@tavily/core` | Search |
-| DuckDuckGo | (none — direct HTML) | Search |
-| Readability | `@mozilla/readability` + `linkedom` | Fetch |
-
-### Config and Shared State
-
-- Packaged defaults: `config/web-search.json` (not user-editable).
-- User override: `$PI_AGENT_DIR/web-search.json` (deep-merged with packaged defaults; unusual default: `~/.pi/agent/web-search.json`).
-- Shared rate-limit state: `$PI_AGENT_DIR/cache/web-search/` — rolling-window buckets keyed by provider + operation + API-key fingerprint. Cross-process, shared by all Pi and subagent processes.
-- API keys resolve from env vars (`TINYFISH_API_KEY`, `EXA_API_KEY`, `TAVILY_API_KEY`) or repo-root `.env`; never accepted as tool input, never written to config files.
-
-### Routing Boundaries
-
-- `web_search` with `engine: "auto"` and no provider options → eligible native search first, then TinyFish → Exa → DuckDuckGo on failure or unusable results. Provider options use the client path to preserve filters.
-- Explicit engine (`tinyfish`, `exa`, `duckduckgo`, `tavily`) runs that provider alone — no fallback.
-- Tavily is opt-in only; never enters the automatic chain.
-- `advancedOptions` is provider-keyed; unknown provider keys and unknown fields are rejected before any quota reservation.
-- Fetch: TinyFish attempted first (Markdown); Readability fallback for infrastructure failures only (not validation errors).
-- Every client-provider attempt reserves capacity in the shared coordinator; retries count against quota. Native requests use Pi authentication and a bounded one-attempt policy instead.
-- Hard per-process budgets (`--web-search-max-lookups`, `--web-search-max-fetches`) are independent of provider rate limits.
-
-Dependencies: `@mozilla/readability` + `linkedom` (DOMParser doesn't exist in Node — that's why linkedom, not the plan's original approach) + `typebox`. Tests in `tests/web-search.test.ts` (run with `npx vitest run`; note the `vi.mock('node:fs')` that neutralizes the real `.env` so tests are deterministic).
-
-**Naming**: the public tool is `web_search` (formerly `web_lookup`), by user request. Native provider tools run only in isolated nested requests, not alongside the public client definition. Update old user allowlists/profiles when upgrading; historical design documents retain the old name.
 
 ## `.pi/` in this repo
 

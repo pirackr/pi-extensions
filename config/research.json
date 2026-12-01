@@ -54,20 +54,6 @@
     }
   },
   "roles": {},
-  "capabilities": {
-    "web-search": {
-      "name": "web-search",
-      "paths": ["../extensions/web-search/index.ts"],
-      "requiredTools": ["web_search", "fetch_web"]
-    },
-    "subagent": {
-      "name": "subagent",
-      "paths": ["../extensions/subagent/index.ts"],
-      "requiredTools": ["write", "read"]
-    }
-  },
-  "childExtensions": [
-    "../extensions/web-search/index.ts",
-    "../extensions/subagent/index.ts"
-  ]
+  "capabilities": {},
+  "childExtensions": []
 }

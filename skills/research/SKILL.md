@@ -9,7 +9,7 @@ disable-model-invocation: true
 The `/research` command runs the canonical research program (`program.md`, in
 this folder) as an autonomous loop. Configuration lives in
 `config/research.json` — profiles, role dispatch limits, the verification
-suite, and per-agent web-search and fetch limits. The program is methodology;
+suite, and per-agent search and fetch limits. The program is methodology;
 the configuration owns the runtime parameters.
 
 ## Quick Start
@@ -31,7 +31,7 @@ architecture spec: `docs/006-deep-research-spec.md`.
   and completion gates. Editable mid-run; the loop re-injects it when it
   changes (mtime).
 - `config/research.json` — runtime parameters: profile round/source targets,
-  role dispatch limits, verification suite, per-agent web-search and fetch
+  role dispatch limits, verification suite, per-agent search and fetch
   limits. The engine applies these as hard constraints.
 - `skills/research/agents/*.md` — role prompts (scout, fetcher, consolidator,
   planner, judge, citation agent, source auditor, contradiction resolver,

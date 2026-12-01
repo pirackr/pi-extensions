@@ -15,7 +15,7 @@ Fetch the full content of each assigned URL, extract key information, and return
 
 ## Process
 
-1. Use `fetch_web` on each assigned URL.
+1. Fetch each assigned URL with the run's web-fetch tool.
 2. If a URL is inaccessible or returns low-quality content, note it.
 3. Extract:
    - Key claims and facts

@@ -23,7 +23,7 @@ import type {
 	RequestedPlan,
 	AttemptCompleted,
 	AttemptFailed,
-} from "../extensions/subagent-dispatch/contract.ts";
+} from "../extensions/research/dispatch-contracts.ts";
 import type {
 	StateConflict,
 	Workspace,
